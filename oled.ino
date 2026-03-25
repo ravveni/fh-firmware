@@ -3,9 +3,16 @@
 static SSD1306Wire  display(0x3c, 500000, SDA_OLED, SCL_OLED, GEOMETRY_128_64, RST_OLED); // addr , freq , i2c group , resolution , rst
 
 const int BAR_HEIGHT = 10;
-const int BAR_WIDTH = 64;
+const int BAR_WIDTH = 45;
 const int BAR_BUFFER = 2;
 const int STEP = BAR_BUFFER + BAR_HEIGHT;
+
+const int displayStyleCount = 2; // Used as modulus factor in cycling displays
+
+// X = 0, Y = 0 IS AT TOP LEFT WHEN PORT IS FACING DOWN
+// X MAX IS 64 I THINK
+// Y MAX IS 128 I THINK
+
 
 void VextON(void) {
   pinMode(Vext,OUTPUT);
@@ -18,6 +25,8 @@ void VextOFF(void) {
 }
 
 void initDisplay() {
+  VextON();
+  delay(100);
   display.init();
   display.clear();
   display.display();
@@ -36,10 +45,10 @@ void drawBars(int val) {
 
   for (int i = 9; i>0; i--) {
     if (val > ((10-i)*10)) {
-      display.fillRect(0, vTrack, BAR_WIDTH, BAR_HEIGHT);
+      display.fillRect((64-BAR_WIDTH), vTrack, BAR_WIDTH, BAR_HEIGHT);
     }
     else {
-      display.drawRect(0, vTrack, BAR_WIDTH, BAR_HEIGHT);
+      display.drawRect((64-BAR_WIDTH), vTrack, BAR_WIDTH, BAR_HEIGHT);
     }
     vTrack -= STEP;
   }
@@ -55,9 +64,8 @@ void clearPanel(Panel panel) {
 
 void drawValString(int val) {
   clearPanel(labelPanel);
-  display.setTextAlignment(TEXT_ALIGN_CENTER);
   display.setFont(ArialMT_Plain_10);
-  display.drawString(32, 115-10/2, String(val) + "%");
+  display.drawString(40, 115-10/2, String(val) + "%");
 }
 
 void drawUI(int val) {
@@ -66,22 +74,66 @@ void drawUI(int val) {
   display.display();
 }
 
-void drawCircles(int val)
+void drawCircles(int val) // needs work on string positioning
 {
   // Input range is around 0-117
   display.clear();
-  display.drawCircle( 7, (7+val), 5);
+  display.drawString(5, 110, "You");
+  
+  display.drawString(38, (111-val), "Them");
+  display.drawCircle(30, (117-val), 5);
+
+  display.drawLine(30, 5, 30, (109-val)); // Draw line from top to circle radius
+  display.drawLine(30, 123, 30, (124-val)); // Draw line from bottom to circle radius
+  
   display.display();
-  delay(800);
 }
 
 void noDevices(void)
 {
+  toastState = true; // COMMENT OUT THIS LINE IF YOU ARE SOLO TESTING
   display.clear();
-  display.drawString(8, 74, "my bruh");
+  display.drawString(16, 74, "my bruh");
   display.drawString(15, 64, "toast");
   display.drawString(25, 54, "You're");
   display.display();
 }
 
+//the display state value gets changed in the in-out.ino
+//whenever a short button press is detected. The 
+// displayStyleCount is defined at the top,
+// so we can change it when we overhaul display
+void cycleDisplay(uint16_t displayState, int scaledValue)
+{
+  int state = displayState % displayStyleCount;
+
+  switch(state)
+  {
+    case 0:
+    if(reset)
+    {
+      display.clear();
+      reset = false;
+    }
+    drawCircles(scaledValue);
+    break;
+
+    case 1:
+    if(reset)
+    {
+      display.clear();
+      reset = false;
+    }
+    drawUI(scaledValue);
+    break;
+  }
+}
+
+void shutdownDisplay()
+{
+  display.clear();
+  display.display();
+  VextOFF();
+  delay(100);
+}
 

@@ -11,6 +11,7 @@ int findAvg(int* arr);
 int getValue();
 int fakeVal(void);
 void arrStore(int item);
+void frequencyHarmonize();
 
 typedef struct Panel {
   int x;
@@ -23,34 +24,59 @@ const Panel labelPanel = {0, 110, 18, 64};
 
 const int avgsize = 6; //Array size for averaging signal strength data
 
-int16_t mainrssi; // Variable and pointer for pulling signal strength from pingpong
-int16_t* rssiptr = &mainrssi;
-int16_t tgl = 0; //Variable and pointer for only printing and pulling info once per pingpong cycle
-int16_t* tglptr = &tgl;
+int16_t mainrssi; // Variable for pulling signal strength from pingpong
+int16_t tgl = 0; //Variable for only printing and pulling info once per pingpong cycle
+int scaled;
 
-int16_t timeout = 3000 + rand()%5001;
-int16_t* timeoutptr = &timeout;
+
+int16_t timeout;
+int receivedTime = 0;
 
 const int dBMax = -20; // Globals for converting rssi to distance
-const int dBMin = -105;
+const int dBMin = -120;
 int dBSpan;
 const int meterRange = 15000;
 float powerForRange;
 
 int avgArray[avgsize]; // array for average of distance values
 
+bool lowpowermode = true;
+uint16_t displayState = 0;
+long relativeTime, currentTime, pressedTime;
+bool waitflag, pushflag, toastState, reset = false; 
+
+
+
+typedef enum
+{
+    LOWPOWER,
+    STATE_RX,
+    STATE_TX
+}States_t;
+States_t state;
+
 void setup() {
-  VextON();
-  delay(100);
-  srand(time(0));
   initDisplay();
   setupRadio();
   initScaling();
+  srand(time(0));
+  pinSetup();
 }
 
-void loop() {
+void loop() {  
+  listenForButton();
+
+  if(!lowpowermode && !waitflag)
+  {
+    frequencyHarmonize(); //moved implementation to process.ino
+  }
+}
+
+
+void frequencyHarmonize() // The main function!!!
+{
   int currentTime = millis();
-  int receivedTime; 
+  timeout = 3000 + rand()%8001;
 
   loopRadio();
 
@@ -58,13 +84,13 @@ void loop() {
   {
     //int demodded = round(demod(mainrssi));REPLACED BY NICKS FUNCTION // Interpret signal strength from pingpong
 
-    int demodded = round(dBToMeters(mainrssi));
-
-    arrStore(demodded); // Shift newest demodded value into the averaging array
+    arrStore(mainrssi); // Shift newest demodded value into the averaging array
 
     int finalAverage = findAvg(avgArray); // Compute latest average signal strength
 
-    int scaled = scaleSignal(demodded, 115); // Scale average to usable value
+    int demodded = round(dBToMeters(finalAverage));
+
+    scaled = scaleSignal(demodded, 115); // Scale average to usable value
 
 
     for(int i = 0; i < avgsize; i++)
@@ -73,19 +99,20 @@ void loop() {
     }
 
     //Print numbers for testing purposes
-    Serial.printf("\nrssi returned is %i, demodded %i, averaged %i, scaled %i\n", mainrssi, demodded, finalAverage, scaled);
+    Serial.printf("\nrssi returned is %i, averaged rssi %i, meter conversion %i, scaled %i\n", mainrssi, finalAverage, demodded, scaled);
 
-    drawCircles(scaled); //Display on screen!!!
+    cycleDisplay(displayState, scaled); //Display on screen!!!
 
     receivedTime = millis(); 
 
     tgl = 0; // Reset toggle so this only happens when new data is pulled
   }
 
-  if((currentTime - receivedTime) > 16000 && tgl != 2)
+  if((currentTime - receivedTime) > 10000 && tgl != 2)
   {
     Serial.printf("\nTime diff is %i", (currentTime-receivedTime));
     noDevices();
     tgl = 2;
   }
 }
+

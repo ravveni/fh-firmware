@@ -9,7 +9,7 @@
                                                               //  1: 250 kHz,
                                                               //  2: 500 kHz,
                                                               //  3: Reserved]
-#define LORA_SPREADING_FACTOR                       12         // [SF7..SF12]
+#define LORA_SPREADING_FACTOR                       9        // [SF7..SF12]
 #define LORA_CODINGRATE                             1         // [1: 4/5,
                                                               //  2: 4/6,
                                                               //  3: 4/7,
@@ -31,15 +31,7 @@ void OnTxDone( void );
 void OnTxTimeout( void );
 void OnRxDone( uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr );
 
-typedef enum
-{
-    LOWPOWER,
-    STATE_RX,
-    STATE_TX
-}States_t;
-
 int16_t txNumber;
-States_t state;
 bool sleepMode = false;
 int16_t Rssi,rxSize;
 int16_t RXacc, RXset; // timeout variables to not get stuck in receive mode
@@ -76,7 +68,7 @@ void loopRadio()
   switch(state)
   {
     case STATE_TX:
-      delay(1000);
+      delay(500);
       txNumber++;
       sprintf(txpacket,"hello %d, Rssi : %d",txNumber,Rssi);
 
@@ -93,9 +85,9 @@ void loopRadio()
     case LOWPOWER:
       Radio.IrqProcess( );
       RXacc = millis();
-      if((RXacc - RXset) > *timeoutptr)
+      if((RXacc - RXset) > timeout)
       {
-        Serial.printf("switching to pinging... timeout was %i", *timeoutptr);
+        Serial.printf("switching to pinging... timeout was %i", timeout);
         state=STATE_TX;
       }
       break;
@@ -125,8 +117,15 @@ void OnRxDone( uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr )
     memcpy(rxpacket, payload, size );
     rxpacket[size]='\0';
     Radio.Sleep( );
-    *rssiptr = Rssi;
-    *tglptr = 1;
+    mainrssi = Rssi;
+    tgl = 1;
+
+    if(toastState)
+    {
+      toastState = false;
+      display.clear();
+    }
+    
 
     Serial.printf("\r\nreceived packet \"%s\" with Rssi %d , length %d\r\n",rxpacket,Rssi,rxSize);
     Serial.println("wait to send next packet");
