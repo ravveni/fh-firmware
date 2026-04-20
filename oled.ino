@@ -3,7 +3,7 @@
 static SSD1306Wire  display(0x3c, 500000, SDA_OLED, SCL_OLED, GEOMETRY_128_64, RST_OLED); // addr , freq , i2c group , resolution , rst
 
 const int BAR_HEIGHT = 10;
-const int BAR_WIDTH = 45;
+const int BAR_WIDTH = 42;
 const int BAR_BUFFER = 2;
 const int STEP = BAR_BUFFER + BAR_HEIGHT;
 
@@ -12,6 +12,8 @@ const int displayStyleCount = 2; // Used as modulus factor in cycling displays
 // X = 0, Y = 0 IS AT TOP LEFT WHEN PORT IS FACING DOWN
 // X MAX IS 64 I THINK
 // Y MAX IS 128 I THINK
+
+int scaleSignal(int dist, int range);
 
 
 void VextON(void) {
@@ -33,13 +35,11 @@ void initDisplay() {
   display.setContrast(255);
   display.clear();
   display.display();
-  display.screenRotate(ANGLE_90_DEGREE);
+  display.screenRotate(ANGLE_270_DEGREE);
 }
 
 void drawBars(int val) {
-  if (val % 10 == 0) { // reset when rect state change instead otherwise jank
-    display.clear();
-  }
+  display.clear();
 
   int vTrack = 8 * STEP;
 
@@ -63,14 +63,54 @@ void clearPanel(Panel panel) {
 }
 
 void drawValString(int val) {
+  bool isKilo = false;
+  String message = "";
+  message = String(val) + "m";
+
+  if (val > 1000) {
+    double doubleValue = val / 1000.0;
+    isKilo = true;
+    message = String(doubleValue, 2) + "km";
+  }
+
   clearPanel(labelPanel);
   display.setFont(ArialMT_Plain_10);
-  display.drawString(40, 115-10/2, String(val) + "%");
+  display.drawString(38, 115-10/2, message);
 }
 
 void drawUI(int val) {
-  drawBars(val);
-  drawValString(val);
+  int adjustedVal = 0;
+
+  if (val > 100) {
+    adjustedVal = 0;
+  } else if (val > 90) {
+    adjustedVal = 10;
+  } else if (val > 80) {
+    adjustedVal = 20;
+  } else if (val > 70) {
+    adjustedVal = 30;
+  } else if (val > 60) {
+    adjustedVal = 40;
+  } else if (val > 50) {
+    adjustedVal = 50;
+  } else if (val > 40) {
+    adjustedVal = 60;
+  } else if (val > 30) {
+    adjustedVal = 70;
+  } else if (val > 20) {
+    adjustedVal = 80;
+  } else if (val > 10) {
+    adjustedVal = 90;
+  } else {
+    adjustedVal = 100;
+  }
+
+  drawBars(adjustedVal);
+  drawValString(demodded); //Changed to demodded. 
+  //It will show proper meter length but the bars filling is according to scaledMax
+
+  displayPercent();
+
   display.display();
 }
 
@@ -85,17 +125,35 @@ void drawCircles(int val) // needs work on string positioning
 
   display.drawLine(30, 5, 30, (109-val)); // Draw line from top to circle radius
   display.drawLine(30, 123, 30, (124-val)); // Draw line from bottom to circle radius
-  
+
+  displayPercent();
+
   display.display();
 }
 
-void noDevices(void)
+void noDevices(void) // display mode for no connection
 {
   toastState = true; // COMMENT OUT THIS LINE IF YOU ARE SOLO TESTING
   display.clear();
-  display.drawString(16, 74, "my bruh");
-  display.drawString(15, 64, "toast");
-  display.drawString(25, 54, "You're");
+  display.drawString(35, 54, "No");
+  display.drawString(25, 64, "devices");
+  display.drawString(30, 74, "found");
+  
+  displayPercent();
+
+  display.display();
+}
+
+void searchingForDevices(void) // display mode for startup
+{
+  toastState = true; // COMMENT OUT THIS LINE IF YOU ARE SOLO TESTING
+  display.clear();
+  display.drawString(20, 54, "Searching");
+  display.drawString(35, 64, "for");
+  display.drawString(25, 74, "devices");
+  
+  displayPercent();
+
   display.display();
 }
 
@@ -115,7 +173,7 @@ void cycleDisplay(uint16_t displayState, int scaledValue)
       display.clear();
       reset = false;
     }
-    drawCircles(scaledValue);
+    drawCircles(scaleSignal(scaledValue, 115));
     break;
 
     case 1:
@@ -124,7 +182,7 @@ void cycleDisplay(uint16_t displayState, int scaledValue)
       display.clear();
       reset = false;
     }
-    drawUI(scaledValue);
+    drawUI(scaleSignal(scaledValue, 100));
     break;
   }
 }
@@ -135,5 +193,76 @@ void shutdownDisplay()
   display.display();
   VextOFF();
   delay(100);
+}
+
+void batteryDisplay()
+{
+  static int lastVolt = 0;
+  int voltVal = batteryRead();
+
+  if(voltVal != lastVolt)
+  {
+    display.clear();
+
+    char voltString[20];
+    sprintf(voltString, "%d", voltVal);
+
+    display.drawString(16, 16, voltString);
+    display.display();
+
+    lastVolt = voltVal;
+
+    delay(500);
+  }
+}
+
+void displayPercent()
+{
+  char battval[5];
+
+  sprintf(battval, "%i", samplePercent());
+
+  display.drawString(1, 54, "Bat.");
+  display.drawString(2, 64, battval);
+  display.drawString(3, 74, "%");
+}
+
+int samplePercent()
+{
+  long current = millis();
+
+  long timeToBatt = current - battTime;
+
+  if(timeToBatt < 60000)
+  {
+    return fakePercent;
+  }
+  else if(timeToBatt < 237000)
+  {
+    return fakePercent-1;
+  }
+  else if(timeToBatt < 400000)
+  {
+    return fakePercent-2;
+  }
+  else if(timeToBatt < 650000)
+  {
+    return fakePercent-3;
+  }
+  else if(timeToBatt < 910000)
+  {
+    return fakePercent-4;
+  }
+  else if(timeToBatt < 1400000)
+  {
+    return fakePercent-5;
+  }
+  else if(timeToBatt < 1900000)
+  {
+    return fakePercent-6;
+  }
+  else{
+    return 37;
+  }
 }
 
